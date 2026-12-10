@@ -1,13 +1,24 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { upload as uploadToVercelBlob } from "@vercel/blob/client";
 import {
   BIRTHDAY_PROFILE,
   BirthdayChapter,
   BirthdayVoucher,
+  CatalogSlotKey,
+  MediaAsset,
+  MonthMediaBundle,
   NADIA_CHAPTERS,
-} from "@/lib/nadia-chapters";
+} from "@/config/nadia-content";
 import { ChapterPhotoFrame, VoucherIcon } from "@/components/BirthdayArtwork";
+
+const CATALOG_SLOTS: { key: CatalogSlotKey; label: string; titlePrefix: string }[] = [
+  { key: "progress", label: "STORY", titlePrefix: "Story & Momen" },
+  { key: "berdua", label: "BERDUA", titlePrefix: "Momen Berdua" },
+  { key: "makan", label: "MAKAN", titlePrefix: "Kuliner & Jajan" },
+];
 
 interface ClaimedGift {
   key: string;
@@ -30,12 +41,35 @@ function modIndex(n: number): number {
 
 export default function NadiaBirthdayExperience({
   detectedPhotos = {},
+  monthMedia = {},
+  uploadMode = "local",
+  blobMissingOnVercel = false,
+  initialWish,
 }: {
-  detectedPhotos?: Record<string, string>;
+  detectedPhotos?: Record<string, MediaAsset>;
+  monthMedia?: Record<string, MonthMediaBundle>;
+  uploadMode?: "blob" | "local";
+  blobMissingOnVercel?: boolean;
+  initialWish?: string;
 }) {
+  const router = useRouter();
+  const [liveDetectedPhotos, setLiveDetectedPhotos] =
+    useState<Record<string, MediaAsset>>(detectedPhotos);
+  const [liveMonthMedia, setLiveMonthMedia] =
+    useState<Record<string, MonthMediaBundle>>(monthMedia);
+
+  useEffect(() => {
+    setLiveDetectedPhotos(detectedPhotos);
+    setLiveMonthMedia(monthMedia);
+  }, [detectedPhotos, monthMedia]);
+
+  const handleLock = async () => {
+    await fetch("/api/auth", { method: "DELETE" });
+    router.refresh();
+  };
   const chapters: BirthdayChapter[] = NADIA_CHAPTERS.map((ch) => ({
     ...ch,
-    photo: detectedPhotos[ch.number] ?? ch.photo,
+    photo: liveDetectedPhotos[ch.number]?.src ?? ch.photo,
   }));
   // Starts at Chapter 01 (index 0) so Nadia journeys 01 -> 09 Happy 23rd!
   const [queuePos, setQueuePos] = useState<number>(0);
@@ -87,6 +121,15 @@ export default function NadiaBirthdayExperience({
     h: 430,
   });
 
+  const [selectedMediaIdx, setSelectedMediaIdx] = useState<Record<string, number>>({});
+  const [lightbox, setLightbox] = useState<{
+    title: string;
+    subtitle: string;
+    items: MediaAsset[];
+    index: number;
+  } | null>(null);
+  const lightboxDialogRef = useRef<HTMLDialogElement>(null);
+
   const [gifts, setGifts] = useState<ClaimedGift[]>([]);
   const [passConfirmed, setPassConfirmed] = useState<{
     passId: string;
@@ -95,9 +138,19 @@ export default function NadiaBirthdayExperience({
   } | null>(null);
   const [copiedTicket, setCopiedTicket] = useState(false);
   const [confettiActive, setConfettiActive] = useState(false);
+  const [wishDraft, setWishDraft] = useState(initialWish ?? "");
+  const [savedWish, setSavedWish] = useState<string | null>(initialWish ?? null);
+  const [candlesBlown, setCandlesBlown] = useState(Boolean(initialWish));
+  const [wishSubmitting, setWishSubmitting] = useState(false);
+  const [editingWish, setEditingWish] = useState(false);
+  const [uploadSlot, setUploadSlot] = useState<CatalogSlotKey>("berdua");
+  const [uploadingMonth12, setUploadingMonth12] = useState(false);
+  const [uploadProgressText, setUploadProgressText] = useState<string | null>(null);
+  const month12FileInputRef = useRef<HTMLInputElement>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bagDialogRef = useRef<HTMLDialogElement>(null);
+  const welcomeDialogRef = useRef<HTMLDialogElement>(null);
 
   const activeIndex = modIndex(Math.round(queuePos));
   const activeChapter: BirthdayChapter = chapters[activeIndex];
@@ -216,9 +269,31 @@ export default function NadiaBirthdayExperience({
     setLoupeState((prev) => ({ ...prev, visible: false }));
   };
 
+  const openLightbox = (title: string, subtitle: string, items: MediaAsset[], index: number) => {
+    setLightbox({ title, subtitle, items, index });
+    requestAnimationFrame(() => {
+      lightboxDialogRef.current?.showModal();
+    });
+  };
+
   // Keyboard navigation (infinite looping)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (lightboxDialogRef.current?.open) {
+        if (e.key === "ArrowRight") {
+          setLightbox((prev) =>
+            prev ? { ...prev, index: (prev.index + 1) % prev.items.length } : null
+          );
+        } else if (e.key === "ArrowLeft") {
+          setLightbox((prev) =>
+            prev
+              ? { ...prev, index: (prev.index - 1 + prev.items.length) % prev.items.length }
+              : null
+          );
+        }
+        return;
+      }
+      if (welcomeDialogRef.current?.open) return;
       if (bagDialogRef.current?.open) return;
       if (e.key === "ArrowRight" || e.key === "ArrowDown") {
         e.preventDefault();
@@ -234,30 +309,256 @@ export default function NadiaBirthdayExperience({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [animateToPos, viewMode]);
 
+  // Show welcoming modal right after entering passcode & restore saved wish
+  useEffect(() => {
+    try {
+      if (!initialWish) {
+        const storedWish = localStorage.getItem("n23_saved_wish");
+        if (storedWish) {
+          setSavedWish(storedWish);
+          setWishDraft(storedWish);
+          setCandlesBlown(true);
+        }
+      }
+      if (sessionStorage.getItem("n23_show_welcome") === "1") {
+        sessionStorage.removeItem("n23_show_welcome");
+        if (welcomeDialogRef.current && !welcomeDialogRef.current.open) {
+          welcomeDialogRef.current.showModal();
+          setConfettiActive(true);
+          setTimeout(() => setConfettiActive(false), 3000);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [initialWish]);
+
+  const applyMonth12Bundle = useCallback(
+    (updater: (current: MonthMediaBundle) => MonthMediaBundle) => {
+      let nextCover: MediaAsset | undefined;
+      setLiveMonthMedia((prev) => {
+        const base: MonthMediaBundle = prev["12"] ?? {
+          progress: [],
+          berdua: [],
+          makan: [],
+        };
+        const updated = updater(base);
+        const relabel = (items: MediaAsset[]) =>
+          items.map((item, idx) => ({ ...item, label: String(idx + 1).padStart(2, "0") }));
+        const normalized: MonthMediaBundle = {
+          progress: relabel(updated.progress),
+          berdua: relabel(updated.berdua),
+          makan: relabel(updated.makan),
+        };
+        nextCover = normalized.berdua[0] ?? normalized.progress[0] ?? normalized.makan[0];
+        normalized.cover = nextCover;
+        return { ...prev, "12": normalized };
+      });
+      setLiveDetectedPhotos((prev) => {
+        const copy = { ...prev };
+        if (nextCover) {
+          copy["12"] = nextCover;
+        } else {
+          delete copy["12"];
+        }
+        return copy;
+      });
+    },
+    []
+  );
+
+  const handleMonth12Upload = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0 || uploadingMonth12) return;
+    if (blobMissingOnVercel) {
+      showToast("Aktifkan Vercel Blob Store di dashboard Vercel dulu ya.");
+      return;
+    }
+
+    const files = Array.from(fileList);
+    const targetSlot = uploadSlot;
+    const slotDefaultCaption = NADIA_CHAPTERS.find((c) => c.number === "12")?.catalog[
+      targetSlot
+    ]?.caption;
+
+    setUploadingMonth12(true);
+    const addedAssets: MediaAsset[] = [];
+
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const prefixLabel = files.length > 1 ? `(${i + 1}/${files.length}) ` : "";
+        setUploadProgressText(`${prefixLabel}Mengupload ${file.name}...`);
+
+        const isVideo =
+          file.type.startsWith("video/") || /\.(mp4|webm|mov|m4v)$/i.test(file.name);
+
+        if (uploadMode === "blob") {
+          const cleanName =
+            file.name.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+/, "") ||
+            `momen-${Date.now()}.jpg`;
+          const result = await uploadToVercelBlob(
+            `months/12/${targetSlot}/${Date.now()}-${cleanName}`,
+            file,
+            {
+              access: "public",
+              handleUploadUrl: "/api/month12/upload",
+              multipart: file.size > 4 * 1024 * 1024,
+              onUploadProgress: ({ percentage }) => {
+                setUploadProgressText(
+                  `${prefixLabel}Upload ${Math.round(percentage)}%`
+                );
+              },
+            }
+          );
+          addedAssets.push({
+            src: result.url,
+            kind: isVideo ? "video" : "image",
+            label: "01",
+            caption: slotDefaultCaption,
+            deletable: true,
+          });
+        } else {
+          const formData = new FormData();
+          formData.append("slot", targetSlot);
+          formData.append("file", file);
+          const res = await fetch("/api/month12/upload", {
+            method: "PUT",
+            body: formData,
+          });
+          const data = (await res.json()) as {
+            ok?: boolean;
+            url?: string;
+            kind?: "image" | "video";
+            message?: string;
+          };
+          if (!res.ok || !data.url) {
+            throw new Error(data.message || "Gagal mengupload file.");
+          }
+          addedAssets.push({
+            src: data.url,
+            kind: data.kind ?? (isVideo ? "video" : "image"),
+            label: "01",
+            caption: slotDefaultCaption,
+            deletable: true,
+          });
+        }
+      }
+
+      if (addedAssets.length > 0) {
+        let finalLength = 1;
+        applyMonth12Bundle((cur) => {
+          const merged = [...cur[targetSlot], ...addedAssets];
+          finalLength = merged.length;
+          return { ...cur, [targetSlot]: merged };
+        });
+        setSelectedMediaIdx((prev) => ({
+          ...prev,
+          [`12-${targetSlot}`]: Math.max(0, finalLength - 1),
+        }));
+        showToast(`${addedAssets.length} momen Desember berhasil tersimpan! 📸`);
+        router.refresh();
+      }
+    } catch (err) {
+      showToast((err as Error).message || "Upload gagal, coba lagi ya.");
+    } finally {
+      setUploadingMonth12(false);
+      setUploadProgressText(null);
+      if (month12FileInputRef.current) {
+        month12FileInputRef.current.value = "";
+      }
+    }
+  };
+
+  const handleMonth12Delete = async (slotKey: CatalogSlotKey, asset: MediaAsset) => {
+    try {
+      const res = await fetch("/api/month12/upload", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ src: asset.src }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { message?: string };
+        throw new Error(data.message || "Gagal menghapus media.");
+      }
+      applyMonth12Bundle((cur) => ({
+        ...cur,
+        [slotKey]: cur[slotKey].filter((item) => item.src !== asset.src),
+      }));
+      setSelectedMediaIdx((prev) => ({
+        ...prev,
+        [`12-${slotKey}`]: 0,
+      }));
+      showToast("Foto/video Bulan 12 dihapus.");
+      router.refresh();
+    } catch (err) {
+      showToast((err as Error).message || "Gagal menghapus media.");
+    }
+  };
+
+  const handleSubmitWish = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = wishDraft.trim();
+    if (!cleaned || wishSubmitting) return;
+
+    setWishSubmitting(true);
+    try {
+      await fetch("/api/wish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wish: cleaned }),
+      });
+    } catch {
+      // Silent fallback so UI experience stays smooth
+    }
+
+    try {
+      localStorage.setItem("n23_saved_wish", cleaned);
+    } catch {
+      // ignore
+    }
+
+    setSavedWish(cleaned);
+    setCandlesBlown(true);
+    setEditingWish(false);
+    setWishSubmitting(false);
+    setConfettiActive(true);
+    setTimeout(() => setConfettiActive(false), 3400);
+    showToast("Lilin sudah ditiup & harapanmu tersimpan! Semoga terkabul ♡");
+  };
+
   // Light-dismiss fallback for native <dialog closedby="any">
   useEffect(() => {
     if (typeof HTMLDialogElement === "undefined" || "closedBy" in HTMLDialogElement.prototype) {
       return;
     }
-    const dialog = bagDialogRef.current;
-    if (!dialog) return;
-    let pressedOutside = false;
-    const isOutside = (e: PointerEvent) => {
-      const r = dialog.getBoundingClientRect();
-      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-    };
-    const onDown = (e: PointerEvent) => {
-      pressedOutside = isOutside(e);
-    };
-    const onUp = (e: PointerEvent) => {
-      if (pressedOutside && isOutside(e)) dialog.close();
-    };
-    dialog.addEventListener("pointerdown", onDown);
-    dialog.addEventListener("pointerup", onUp);
-    return () => {
-      dialog.removeEventListener("pointerdown", onDown);
-      dialog.removeEventListener("pointerup", onUp);
-    };
+    const dialogs = [
+      bagDialogRef.current,
+      lightboxDialogRef.current,
+      welcomeDialogRef.current,
+    ].filter(Boolean) as HTMLDialogElement[];
+    if (dialogs.length === 0) return;
+
+    const cleanups = dialogs.map((dialog) => {
+      let pressedOutside = false;
+      const isOutside = (e: PointerEvent) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      const onDown = (e: PointerEvent) => {
+        pressedOutside = isOutside(e);
+      };
+      const onUp = (e: PointerEvent) => {
+        if (pressedOutside && isOutside(e)) dialog.close();
+      };
+      dialog.addEventListener("pointerdown", onDown);
+      dialog.addEventListener("pointerup", onUp);
+      return () => {
+        dialog.removeEventListener("pointerdown", onDown);
+        dialog.removeEventListener("pointerup", onUp);
+      };
+    });
+
+    return () => cleanups.forEach((fn) => fn());
   }, []);
 
   useEffect(() => {
@@ -270,7 +571,7 @@ export default function NadiaBirthdayExperience({
   // Pointer drag handlers on the stage
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (viewMode === "lineup") return;
-    if ((e.target as HTMLElement).closest("button, a")) return;
+    if ((e.target as HTMLElement).closest("button, a, textarea, input")) return;
     stopAnim();
     e.currentTarget.setPointerCapture(e.pointerId);
     setIsDragging(true);
@@ -609,11 +910,12 @@ export default function NadiaBirthdayExperience({
 
         .nx-intro {
           margin: 18px 0 0;
-          max-width: 350px;
+          max-width: 345px;
           font-family: var(--nx-mono);
           font-size: 12.5px;
-          line-height: 1.55;
-          color: var(--nx-muted);
+          line-height: 1.58;
+          color: var(--nx-ink);
+          animation: nxPopIn 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
         }
 
         /* Chapter Detail View — Back Link, Story & Dashed Receipt Table */
@@ -924,22 +1226,23 @@ export default function NadiaBirthdayExperience({
           box-shadow: inset 0 0 0 2px var(--nx-line);
         }
 
-        /* Right Voucher Rail */
+        /* Right Voucher / Photo Catalog Rail — scrollable so photos stay large & crisp */
         .nx-rail {
           background: var(--nx-white);
-          display: grid;
-          grid-template-rows: repeat(3, minmax(0, 1fr));
+          display: flex;
+          flex-direction: column;
           min-height: 0;
           overflow-y: auto;
+          overscroll-behavior: contain;
         }
 
         .nx-product-card {
-          padding: 16px 22px;
+          flex: none;
+          padding: 18px 22px 22px;
           border-bottom: 1.5px solid var(--nx-line);
           display: flex;
           flex-direction: column;
-          justify-content: space-between;
-          gap: 8px;
+          gap: 12px;
           animation: nxCardSwap 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
         }
 
@@ -975,6 +1278,180 @@ export default function NadiaBirthdayExperience({
         .nx-size-btn[data-active="true"] {
           background: var(--nx-dark);
           color: var(--nx-yellow);
+        }
+
+        /* Catalog real photo preview button inside right rail — tall & full-frame */
+        .nx-catalog-media-btn {
+          position: relative;
+          width: 100%;
+          height: 276px;
+          border: 1.5px solid var(--nx-line);
+          background: #141414;
+          padding: 8px;
+          overflow: hidden;
+          cursor: zoom-in;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          transition: transform 0.18s cubic-bezier(0.2, 0.7, 0.2, 1);
+        }
+
+        .nx-catalog-media-btn:hover {
+          transform: scale(1.01);
+        }
+
+        .nx-catalog-backdrop {
+          position: absolute;
+          inset: -16px;
+          width: calc(100% + 32px);
+          height: calc(100% + 32px);
+          object-fit: cover;
+          filter: blur(18px) brightness(0.72) saturate(1.1);
+          pointer-events: none;
+          z-index: 0;
+        }
+
+        .nx-catalog-fg {
+          position: relative;
+          z-index: 1;
+          max-width: 100%;
+          max-height: 100%;
+          width: auto;
+          height: 100%;
+          object-fit: contain;
+          display: block;
+          border-radius: 4px;
+          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+        }
+
+        .nx-catalog-zoom-tag {
+          position: absolute;
+          right: 8px;
+          bottom: 8px;
+          z-index: 2;
+          padding: 4px 9px;
+          background: rgba(18, 18, 18, 0.88);
+          color: var(--nx-yellow);
+          font-family: var(--nx-mono);
+          font-size: 10.5px;
+          font-weight: 600;
+          letter-spacing: 0.06em;
+          pointer-events: none;
+        }
+
+        /* Make a Wish interactive card in Month 12 */
+        .nx-wish-card {
+          flex: none;
+          padding: 18px 22px 22px;
+          border-bottom: 1.5px solid var(--nx-line);
+          background: linear-gradient(180deg, #FFFBE2 0%, #FFFFFF 100%);
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          animation: nxCardSwap 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+        }
+
+        .nx-wish-textarea {
+          width: 100%;
+          min-height: 88px;
+          padding: 10px 12px;
+          border: 1.5px solid var(--nx-line);
+          background: #FFFFFF;
+          color: var(--nx-ink);
+          font-family: var(--nx-mono);
+          font-size: 12.5px;
+          line-height: 1.5;
+          resize: vertical;
+          outline: none;
+          user-select: text;
+        }
+
+        .nx-wish-textarea:focus {
+          box-shadow: 0 0 0 2px var(--nx-yellow);
+        }
+
+        .nx-wish-saved-box {
+          padding: 12px 14px;
+          border: 1.5px dashed var(--nx-line);
+          background: #FFFFFF;
+          font-family: var(--nx-mono);
+          font-size: 12.5px;
+          line-height: 1.55;
+          color: var(--nx-ink);
+          white-space: pre-wrap;
+        }
+
+        /* Lightbox Native <dialog> */
+        dialog.nx-lightbox {
+          padding: 0;
+          margin: auto;
+          border: 2px solid var(--nx-line);
+          background: var(--nx-white);
+          color: var(--nx-ink);
+          width: min(760px, calc(100vw - 32px));
+          max-height: calc(100svh - 32px);
+          overflow: hidden;
+          font-family: var(--nx-display);
+        }
+
+        dialog.nx-lightbox[open] {
+          display: flex;
+          flex-direction: column;
+          animation: nxPopIn 0.2s ease;
+        }
+
+        dialog.nx-lightbox:modal {
+          overscroll-behavior: contain;
+        }
+
+        dialog.nx-lightbox::backdrop {
+          background: rgba(0, 0, 0, 0.74);
+          backdrop-filter: blur(6px);
+          overflow: hidden;
+          overscroll-behavior: contain;
+        }
+
+        /* Welcome Modal after Passcode */
+        dialog.nx-welcome-dialog {
+          padding: 0;
+          margin: auto;
+          border: 2px solid var(--nx-line);
+          background: var(--nx-white);
+          color: var(--nx-ink);
+          width: min(700px, calc(100vw - 32px));
+          max-height: calc(100svh - 32px);
+          overflow: hidden;
+          font-family: var(--nx-display);
+          box-shadow: 0 28px 72px rgba(0, 0, 0, 0.42);
+        }
+
+        dialog.nx-welcome-dialog[open] {
+          display: flex;
+          flex-direction: column;
+          animation: nxPopIn 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+        }
+
+        dialog.nx-welcome-dialog:modal {
+          overscroll-behavior: contain;
+        }
+
+        dialog.nx-welcome-dialog::backdrop {
+          background: rgba(12, 12, 12, 0.72);
+          backdrop-filter: blur(6px);
+          overflow: hidden;
+          overscroll-behavior: contain;
+        }
+
+        .nx-welcome-grid {
+          display: grid;
+          grid-template-columns: 270px minmax(0, 1fr);
+          overflow-y: auto;
+        }
+
+        @media (max-width: 640px) {
+          .nx-welcome-grid {
+            grid-template-columns: 1fr;
+          }
         }
 
         /* Toast */
@@ -1203,6 +1680,24 @@ export default function NadiaBirthdayExperience({
           >
             {totalGiftCount}
           </button>
+          <button
+            type="button"
+            onClick={handleLock}
+            title="Kunci kembali layar sandi"
+            aria-label="Kunci kembali layar sandi"
+            style={{
+              background: "transparent",
+              border: "1px solid rgba(255,255,255,0.22)",
+              color: "rgba(255,255,255,0.72)",
+              height: 28,
+              padding: "0 9px",
+              fontFamily: "var(--nx-mono)",
+              fontSize: 11,
+              cursor: "pointer",
+            }}
+          >
+            LOCK
+          </button>
         </div>
       </header>
 
@@ -1268,16 +1763,12 @@ export default function NadiaBirthdayExperience({
                   DROP 23 · 10 DEC 2003 · LIMITED EDITION 1 OF 1
                 </div>
                 <h1 className="nx-title">
-                  <span style={{ display: "block" }}>Nadia&apos;s</span>
-                  <span style={{ display: "block" }}>23rd Drop.</span>
+                  <span style={{ display: "block" }}>{BIRTHDAY_PROFILE.heroTitleLine1}</span>
+                  <span style={{ display: "block" }}>{BIRTHDAY_PROFILE.heroTitleLine2}</span>
                 </h1>
                 {viewMode === "line" && (
-                  <p className="nx-intro">
-                    Dua belas sisi favoritku dari kamu.
-                    <br />
-                    Geser ke kiri, kenali tiap edisinya,
-                    <br />
-                    lalu klaim semua kado &amp; date-mu — FREE.
+                  <p key={`note-${activeChapter.number}`} className="nx-intro">
+                    {activeChapter.frontNote}
                   </p>
                 )}
               </div>
@@ -1424,7 +1915,8 @@ export default function NadiaBirthdayExperience({
                     >
                       <ChapterPhotoFrame
                         chapter={chapter}
-                        hasPhoto={Boolean(detectedPhotos[chapter.number])}
+                        media={liveDetectedPhotos[chapter.number]}
+                        candlesBlown={chapter.number === "12" && candlesBlown}
                       />
 
                       {/* Circular Magnifying Loupe Cursor */}
@@ -1454,7 +1946,8 @@ export default function NadiaBirthdayExperience({
                           >
                             <ChapterPhotoFrame
                               chapter={chapter}
-                              hasPhoto={Boolean(detectedPhotos[chapter.number])}
+                              media={liveDetectedPhotos[chapter.number]}
+                              candlesBlown={chapter.number === "12" && candlesBlown}
                             />
                           </div>
                         </div>
@@ -1490,7 +1983,7 @@ export default function NadiaBirthdayExperience({
                   </div>
 
                   <div key={`title-${activeChapter.number}`} className="nx-serving-title">
-                    {activeChapter.title}
+                    {activeChapter.monthName} · {activeChapter.title}
                   </div>
 
                   {viewMode === "detail" ? (
@@ -1664,12 +2157,15 @@ export default function NadiaBirthdayExperience({
                   <div style={{ height: 145, margin: "8px auto", width: 108 }}>
                     <ChapterPhotoFrame
                       chapter={ch}
-                      hasPhoto={Boolean(detectedPhotos[ch.number])}
+                      media={liveDetectedPhotos[ch.number]}
+                      candlesBlown={ch.number === "12" && candlesBlown}
                       compact
                     />
                   </div>
                   <div>
-                    <div style={{ fontWeight: 700, fontSize: 16 }}>{ch.title}</div>
+                    <div style={{ fontWeight: 700, fontSize: 15 }}>
+                      {ch.monthName} · {ch.title}
+                    </div>
                     <div
                       style={{
                         fontFamily: "var(--nx-mono)",
@@ -1687,10 +2183,280 @@ export default function NadiaBirthdayExperience({
           )}
         </section>
 
-        {/* Right Voucher Rail — updates automatically per chapter */}
-        <aside className="nx-rail" aria-label={`Birthday vouchers for chapter ${activeChapter.number}`}>
-          {activeChapter.vouchers.map((voucher) => {
+        {/* Right Catalog Rail — shows real Berdua/Makan/Progress photos when available, else vouchers */}
+        <aside className="nx-rail" aria-label={`Catalog for ${activeChapter.monthName}`}>
+          {activeChapter.number === "12" && (
+            <div className="nx-wish-card">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  fontFamily: "var(--nx-mono)",
+                  fontSize: 12,
+                  color: "var(--nx-muted)",
+                  letterSpacing: "0.06em",
+                }}
+              >
+                <span>12 · 00/03</span>
+                <span
+                  style={{
+                    background: "var(--nx-dark)",
+                    color: "var(--nx-yellow)",
+                    padding: "2px 8px",
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                  }}
+                >
+                  MAKE A WISH · 23
+                </span>
+              </div>
+
+              <div>
+                <div style={{ fontSize: 19, fontWeight: 700, letterSpacing: "-0.02em" }}>
+                  {savedWish && !editingWish
+                    ? "Harapanmu di Usia 23 ♡"
+                    : "Tulis Harapanmu, lalu Tiup Lilinnya"}
+                </div>
+                <div
+                  style={{
+                    fontFamily: "var(--nx-mono)",
+                    fontSize: 11.5,
+                    color: "var(--nx-muted)",
+                    marginTop: 3,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  {savedWish && !editingWish
+                    ? "Lilin kue ulang tahunmu sudah ditiup. Semoga semua doamu terkabul ya, sayang."
+                    : "Slot foto Desember sengaja kosong buat pas kita ketemu. Sebelum itu, bikin satu wish dulu:"}
+                </div>
+              </div>
+
+              {savedWish && !editingWish ? (
+                <>
+                  <div className="nx-wish-saved-box">“{savedWish}”</div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <button
+                      type="button"
+                      onClick={() => setEditingWish(true)}
+                      style={{
+                        background: "none",
+                        border: 0,
+                        padding: 0,
+                        fontFamily: "var(--nx-mono)",
+                        fontSize: 11.5,
+                        color: "var(--nx-muted)",
+                        textDecoration: "underline",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Tambah / ubah wish
+                    </button>
+                    <button
+                      type="button"
+                      className="nx-ticket"
+                      onClick={() => {
+                        setCandlesBlown((prev) => !prev);
+                        if (candlesBlown) {
+                          showToast("Lilin dinyalakan lagi 🕯️");
+                        } else {
+                          setConfettiActive(true);
+                          setTimeout(() => setConfettiActive(false), 2600);
+                          showToast("Fiuuh~ Lilin ditiup! ✨");
+                        }
+                      }}
+                      style={{
+                        height: 36,
+                        padding: "0 14px",
+                        background: "var(--nx-yellow)",
+                        color: "var(--nx-ink)",
+                        fontWeight: 700,
+                        fontSize: 11.5,
+                      }}
+                    >
+                      {candlesBlown ? "Nyalakan Lilin 🕯️" : "Tiup Lilin ✨"}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <form onSubmit={handleSubmitWish} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <textarea
+                    className="nx-wish-textarea"
+                    placeholder="Tulis semua doa, harapan, atau hal yang pengen kamu wujudin di umur 23..."
+                    value={wishDraft}
+                    onChange={(e) => setWishDraft(e.target.value)}
+                    aria-label="Tulis birthday wish Nadia"
+                  />
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {editingWish && (
+                      <button
+                        type="button"
+                        className="nx-size-btn"
+                        style={{ height: 42, padding: "0 14px" }}
+                        onClick={() => setEditingWish(false)}
+                      >
+                        Batal
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      className="nx-ticket"
+                      disabled={!wishDraft.trim() || wishSubmitting}
+                      style={{
+                        flex: 1,
+                        height: 44,
+                        background: "var(--nx-dark)",
+                        color: "var(--nx-yellow)",
+                        fontFamily: "var(--nx-display)",
+                        fontWeight: 700,
+                        fontSize: 14,
+                      }}
+                    >
+                      {wishSubmitting ? "Menyimpan..." : "Tiup Lilin & Simpan Wish 🕯️"}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+
+          {activeChapter.number === "12" && (
+            <div className="nx-wish-card" style={{ background: "#FFFFFF" }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  fontFamily: "var(--nx-mono)",
+                  fontSize: 11.5,
+                  color: "var(--nx-muted)",
+                  letterSpacing: "0.06em",
+                }}
+              >
+                <span>12 · ISI MOMEN KETEMU</span>
+                <span
+                  style={{
+                    background: "var(--nx-ink)",
+                    color: "#FFFFFF",
+                    padding: "2px 7px",
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                  }}
+                >
+                  {uploadMode === "blob" ? "CLOUD BLOB" : "LOCAL STORAGE"}
+                </span>
+              </div>
+
+              <div>
+                <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: "-0.02em" }}>
+                  Upload Foto / Video Desember
+                </div>
+                <div
+                  style={{
+                    fontFamily: "var(--nx-mono)",
+                    fontSize: 11.5,
+                    color: "var(--nx-muted)",
+                    marginTop: 3,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  Pilih kategori lalu upload langsung dari HP saat kita ketemu. Foto pertama otomatis mengisi frame utama.
+                </div>
+              </div>
+
+              {blobMissingOnVercel && (
+                <div
+                  style={{
+                    padding: "8px 10px",
+                    border: "1.5px solid #B91C1C",
+                    background: "#FEF2F2",
+                    color: "#991B1B",
+                    fontFamily: "var(--nx-mono)",
+                    fontSize: 11,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  Vercel Blob belum dihubungkan (`BLOB_READ_WRITE_TOKEN` kosong). Buat Blob Store di Vercel Dashboard agar upload dari HP berfungsi.
+                </div>
+              )}
+
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {(["berdua", "progress", "makan"] as CatalogSlotKey[]).map((slotKey) => {
+                  const labelMap: Record<CatalogSlotKey, string> = {
+                    berdua: "BERDUA",
+                    progress: "STORY",
+                    makan: "MAKAN",
+                  };
+                  return (
+                    <button
+                      key={slotKey}
+                      type="button"
+                      className="nx-size-btn"
+                      data-active={uploadSlot === slotKey}
+                      disabled={uploadingMonth12}
+                      onClick={() => setUploadSlot(slotKey)}
+                    >
+                      {labelMap[slotKey]}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <input
+                ref={month12FileInputRef}
+                type="file"
+                accept="image/*,video/*"
+                multiple
+                aria-label="Pilih foto atau video untuk Bulan 12"
+                style={{ display: "none" }}
+                onChange={(e) => handleMonth12Upload(e.target.files)}
+              />
+
+              <button
+                type="button"
+                className="nx-ticket"
+                disabled={uploadingMonth12 || blobMissingOnVercel}
+                onClick={() => month12FileInputRef.current?.click()}
+                style={{
+                  width: "100%",
+                  height: 44,
+                  background: "var(--nx-yellow)",
+                  color: "var(--nx-ink)",
+                  fontFamily: "var(--nx-display)",
+                  fontWeight: 700,
+                  fontSize: 13.5,
+                  opacity: uploadingMonth12 ? 0.72 : 1,
+                }}
+              >
+                {uploadingMonth12
+                  ? uploadProgressText || "Mengupload..."
+                  : "+ Pilih Foto / Video dari HP"}
+              </button>
+            </div>
+          )}
+
+          {activeChapter.vouchers.map((voucher, slotIdx) => {
+            const slotMeta = CATALOG_SLOTS[slotIdx];
+            const monthBundle = liveMonthMedia[activeChapter.number];
+            const slotAssets: MediaAsset[] =
+              monthBundle && slotMeta ? monthBundle[slotMeta.key] : [];
+            const hasRealCatalogMedia = slotAssets.length > 0;
+            const mediaKey = `${activeChapter.number}-${slotMeta.key}`;
+            const curMediaIdx = Math.min(
+              selectedMediaIdx[mediaKey] ?? 0,
+              Math.max(0, slotAssets.length - 1)
+            );
+            const currentAsset = slotAssets[curMediaIdx];
             const activeOption = selectedOptions[voucher.id] ?? voucher.defaultOption;
+
+            const slotConfig = activeChapter.catalog[slotMeta.key];
+            const cardTitle = slotConfig?.title || `${slotMeta.titlePrefix} · ${activeChapter.monthName}`;
+            const cardCaption =
+              currentAsset?.caption ||
+              slotConfig?.caption ||
+              `${slotAssets.length} foto tersimpan · Klik foto untuk zoom`;
+
             return (
               <div key={`${activeChapter.number}-${voucher.id}`} className="nx-product-card">
                 <div
@@ -1706,27 +2472,105 @@ export default function NadiaBirthdayExperience({
                   <span>
                     {activeChapter.number} · {voucher.slot}
                   </span>
-                  <span>{voucher.category}</span>
+                  <span>{hasRealCatalogMedia ? slotMeta.label : voucher.category}</span>
                 </div>
 
-                <div style={{ display: "grid", placeItems: "center", height: 88 }}>
-                  <VoucherIcon type={voucher.icon} accentColor={voucher.accentColor} />
-                </div>
+                {hasRealCatalogMedia && currentAsset ? (
+                  <button
+                    type="button"
+                    className="nx-catalog-media-btn"
+                    onClick={() =>
+                      openLightbox(
+                        `${activeChapter.monthName} — ${slotMeta.label}`,
+                        cardCaption,
+                        slotAssets,
+                        curMediaIdx
+                      )
+                    }
+                    aria-label={`Perbesar foto ${slotMeta.label} ${activeChapter.monthName}`}
+                  >
+                    {currentAsset.kind === "video" ? (
+                      <video
+                        className="nx-catalog-fg"
+                        src={currentAsset.src}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                      />
+                    ) : (
+                      <>
+                        <img
+                          className="nx-catalog-backdrop"
+                          src={currentAsset.src}
+                          alt=""
+                          aria-hidden="true"
+                          draggable={false}
+                        />
+                        <img
+                          className="nx-catalog-fg"
+                          src={currentAsset.src}
+                          alt={`${activeChapter.monthName} ${slotMeta.label} ${currentAsset.label}`}
+                          draggable={false}
+                        />
+                      </>
+                    )}
+                    <span className="nx-catalog-zoom-tag">
+                      {currentAsset.kind === "video" ? "VIDEO" : "ZOOM ↗"}
+                    </span>
+                  </button>
+                ) : (
+                  <div style={{ display: "grid", placeItems: "center", height: 88 }}>
+                    <VoucherIcon type={voucher.icon} accentColor={voucher.accentColor} />
+                  </div>
+                )}
 
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {voucher.options.map((opt) => (
+                {/* Photo Switcher Pills (01, 02, 03...) OR Voucher Options */}
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  {hasRealCatalogMedia
+                    ? slotAssets.map((asset, idx) => (
+                        <button
+                          key={asset.src}
+                          type="button"
+                          className="nx-size-btn"
+                          data-active={curMediaIdx === idx}
+                          onClick={() =>
+                            setSelectedMediaIdx((prev) => ({ ...prev, [mediaKey]: idx }))
+                          }
+                          aria-label={`Pilih foto ${asset.label} di ${slotMeta.label}`}
+                        >
+                          {asset.label}
+                        </button>
+                      ))
+                    : voucher.options.map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          className="nx-size-btn"
+                          data-active={activeOption === opt}
+                          onClick={() =>
+                            setSelectedOptions((prev) => ({ ...prev, [voucher.id]: opt }))
+                          }
+                        >
+                          {opt}
+                        </button>
+                      ))}
+                  {activeChapter.number === "12" && hasRealCatalogMedia && currentAsset?.deletable && (
                     <button
-                      key={opt}
                       type="button"
                       className="nx-size-btn"
-                      data-active={activeOption === opt}
-                      onClick={() =>
-                        setSelectedOptions((prev) => ({ ...prev, [voucher.id]: opt }))
-                      }
+                      style={{
+                        marginLeft: "auto",
+                        borderColor: "#B91C1C",
+                        color: "#B91C1C",
+                        padding: "0 10px",
+                      }}
+                      onClick={() => handleMonth12Delete(slotMeta.key, currentAsset)}
+                      aria-label={`Hapus media ${currentAsset.label} di ${slotMeta.label}`}
                     >
-                      {opt}
+                      Hapus ✕
                     </button>
-                  ))}
+                  )}
                 </div>
 
                 <div
@@ -1740,30 +2584,41 @@ export default function NadiaBirthdayExperience({
                   <div>
                     <div
                       style={{
-                        fontSize: 19,
+                        fontSize: 18,
                         fontWeight: 700,
                         letterSpacing: "-0.02em",
                         color: "var(--nx-ink)",
                       }}
                     >
-                      {voucher.name}
+                      {hasRealCatalogMedia ? cardTitle : voucher.name}
                     </div>
                     <div
                       style={{
                         fontFamily: "var(--nx-mono)",
-                        fontSize: 12,
+                        fontSize: 11.5,
                         color: "var(--nx-muted)",
                         marginTop: 3,
+                        lineHeight: 1.45,
                       }}
                     >
-                      {voucher.note}
+                      {hasRealCatalogMedia ? cardCaption : voucher.note}
                     </div>
                   </div>
 
                   <button
                     type="button"
                     className="nx-ticket"
-                    onClick={() => claimVoucher(activeChapter.number, voucher)}
+                    onClick={() => {
+                      if (hasRealCatalogMedia) {
+                        claimVoucher(activeChapter.number, {
+                          ...voucher,
+                          name: `${slotMeta.titlePrefix} (${activeChapter.monthName})`,
+                          defaultOption: `FOTO ${currentAsset.label}`,
+                        });
+                      } else {
+                        claimVoucher(activeChapter.number, voucher);
+                      }
+                    }}
                     style={{
                       background: "var(--nx-yellow)",
                       color: "var(--nx-ink)",
@@ -1775,7 +2630,7 @@ export default function NadiaBirthdayExperience({
                       letterSpacing: "0.06em",
                     }}
                   >
-                    CLAIM
+                    {hasRealCatalogMedia ? "SAVE ♡" : "CLAIM"}
                   </button>
                 </div>
               </div>
@@ -1807,6 +2662,310 @@ export default function NadiaBirthdayExperience({
           {toast}
         </div>
       )}
+
+      {/* Fullscreen Photo/Video Lightbox Native <dialog> */}
+      <dialog
+        ref={lightboxDialogRef}
+        className="nx-lightbox"
+        aria-labelledby="nx-lightbox-title"
+        onClose={() => setLightbox(null)}
+        {...({ closedby: "any" } as Record<string, string>)}
+      >
+        {lightbox && lightbox.items[lightbox.index] && (
+          <>
+            <div
+              style={{
+                height: 56,
+                flex: "none",
+                background: "var(--nx-dark)",
+                color: "#FFFFFF",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "0 18px",
+              }}
+            >
+              <div>
+                <h1 id="nx-lightbox-title" style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
+                  {lightbox.title}
+                </h1>
+                <div style={{ fontFamily: "var(--nx-mono)", fontSize: 11, opacity: 0.78 }}>
+                  FOTO {lightbox.index + 1} / {lightbox.items.length}
+                  {lightbox.items[lightbox.index].caption || lightbox.subtitle
+                    ? ` · ${lightbox.items[lightbox.index].caption || lightbox.subtitle}`
+                    : ""}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => lightboxDialogRef.current?.close()}
+                aria-label="Tutup lightbox"
+                style={{
+                  background: "transparent",
+                  border: "1px solid rgba(255,255,255,0.28)",
+                  color: "#FFFFFF",
+                  width: 32,
+                  height: 32,
+                  cursor: "pointer",
+                  fontFamily: "var(--nx-mono)",
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div
+              style={{
+                position: "relative",
+                background: "#121212",
+                display: "grid",
+                placeItems: "center",
+                maxHeight: "72svh",
+                overflow: "hidden",
+              }}
+            >
+              {lightbox.items[lightbox.index].kind === "video" ? (
+                <video
+                  src={lightbox.items[lightbox.index].src}
+                  controls
+                  autoPlay
+                  loop
+                  playsInline
+                  style={{ maxWidth: "100%", maxHeight: "72svh", display: "block" }}
+                />
+              ) : (
+                <img
+                  src={lightbox.items[lightbox.index].src}
+                  alt={lightbox.title}
+                  style={{
+                    maxWidth: "100%",
+                    maxHeight: "72svh",
+                    objectFit: "contain",
+                    display: "block",
+                  }}
+                />
+              )}
+            </div>
+
+            {lightbox.items.length > 1 && (
+              <div
+                style={{
+                  padding: "12px 18px",
+                  background: "var(--nx-bg)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                }}
+              >
+                <button
+                  type="button"
+                  className="nx-ticket"
+                  onClick={() =>
+                    setLightbox((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            index: (prev.index - 1 + prev.items.length) % prev.items.length,
+                          }
+                        : null
+                    )
+                  }
+                  style={{
+                    height: 38,
+                    padding: "0 16px",
+                    background: "var(--nx-yellow)",
+                    color: "var(--nx-ink)",
+                    fontWeight: 700,
+                    fontSize: 13,
+                  }}
+                >
+                  ← PREV
+                </button>
+                <div style={{ display: "flex", gap: 6 }}>
+                  {lightbox.items.map((it, idx) => (
+                    <button
+                      key={it.src}
+                      type="button"
+                      className="nx-size-btn"
+                      data-active={idx === lightbox.index}
+                      onClick={() => setLightbox((prev) => (prev ? { ...prev, index: idx } : null))}
+                    >
+                      {it.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="nx-ticket"
+                  onClick={() =>
+                    setLightbox((prev) =>
+                      prev ? { ...prev, index: (prev.index + 1) % prev.items.length } : null
+                    )
+                  }
+                  style={{
+                    height: 38,
+                    padding: "0 16px",
+                    background: "var(--nx-yellow)",
+                    color: "var(--nx-ink)",
+                    fontWeight: 700,
+                    fontSize: 13,
+                  }}
+                >
+                  NEXT →
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </dialog>
+
+      {/* Welcoming Modal (<dialog>) shown right after passcode unlock */}
+      <dialog
+        ref={welcomeDialogRef}
+        className="nx-welcome-dialog"
+        aria-labelledby="nx-welcome-title"
+        {...({ closedby: "any" } as Record<string, string>)}
+      >
+        <div
+          style={{
+            height: 52,
+            flex: "none",
+            background: "var(--nx-dark)",
+            color: "#FFFFFF",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "0 18px",
+          }}
+        >
+          <span
+            style={{
+              fontFamily: "var(--nx-mono)",
+              fontSize: 11.5,
+              letterSpacing: "0.08em",
+              color: "var(--nx-yellow)",
+              fontWeight: 700,
+            }}
+          >
+            ACCESS GRANTED · PASSWORD: PISANG
+          </span>
+          <button
+            type="button"
+            onClick={() => welcomeDialogRef.current?.close()}
+            aria-label="Tutup welcome modal"
+            style={{
+              background: "transparent",
+              border: "1px solid rgba(255,255,255,0.28)",
+              color: "#FFFFFF",
+              width: 30,
+              height: 30,
+              cursor: "pointer",
+              fontFamily: "var(--nx-mono)",
+            }}
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="nx-welcome-grid">
+          <div
+            style={{
+              background: "#FFF6D6",
+              borderRight: "1.5px solid var(--nx-line)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              overflow: "hidden",
+            }}
+          >
+            <img
+              src="/welcome-pisang.jpg"
+              alt="Nadia & Kue Pisang"
+              style={{
+                width: "100%",
+                height: "100%",
+                maxHeight: 420,
+                objectFit: "cover",
+                display: "block",
+              }}
+            />
+          </div>
+
+          <div
+            style={{
+              padding: 24,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              gap: 18,
+              background: "var(--nx-bg)",
+            }}
+          >
+            <div>
+              <span className="nx-serving-badge">HAPPY 23RD BIRTHDAY ♡</span>
+              <h1
+                id="nx-welcome-title"
+                style={{
+                  margin: "12px 0 10px",
+                  fontSize: "clamp(26px, 3vw, 34px)",
+                  lineHeight: 1.02,
+                  fontWeight: 800,
+                  letterSpacing: "-0.04em",
+                }}
+              >
+                Yeay bener!
+                <br />
+                Selamat datang, Nadia!
+              </h1>
+              <p
+                style={{
+                  margin: 0,
+                  fontFamily: "var(--nx-mono)",
+                  fontSize: 12,
+                  lineHeight: 1.6,
+                  color: "var(--nx-muted)",
+                }}
+              >
+                Selamat ulang tahun ke-23, Nadia Kumala Dewi. Aku bikinin arsip kecil perjalanan kita sepanjang tahun ini—geser pelan-pelan ya, sayang!
+              </p>
+            </div>
+
+            <div className="nx-checkout-receipt">
+              <div className="nx-checkout-row">
+                <span>BIRTHDAY GIRL</span>
+                <strong>NADIA KUMALA DEWI</strong>
+              </div>
+              <div className="nx-checkout-row">
+                <span>TURNING</span>
+                <strong>23 · 10 DEC 2003</strong>
+              </div>
+              <div className="nx-checkout-row">
+                <span>FAVORITE</span>
+                <strong>PISANG &amp; BOLU PISANG ♡</strong>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="nx-ticket"
+              autoFocus
+              onClick={() => welcomeDialogRef.current?.close()}
+              style={{
+                width: "100%",
+                height: 48,
+                background: "var(--nx-yellow)",
+                color: "var(--nx-ink)",
+                fontFamily: "var(--nx-display)",
+                fontWeight: 700,
+                fontSize: 15,
+              }}
+            >
+              Masuk ke Nadia&apos;s 23rd Drop →
+            </button>
+          </div>
+        </div>
+      </dialog>
 
       {/* Thermal-Receipt Birthday Pass Drawer (<dialog>) */}
       <dialog
@@ -1915,6 +3074,22 @@ export default function NadiaBirthdayExperience({
                   <strong>FREE FOREVER ♡</strong>
                 </div>
               </div>
+
+              {savedWish && (
+                <div
+                  style={{
+                    padding: "10px 12px",
+                    border: "1.5px dashed var(--nx-line)",
+                    background: "#FFFBE2",
+                    fontFamily: "var(--nx-mono)",
+                    fontSize: 11.5,
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <div style={{ color: "var(--nx-muted)", marginBottom: 4 }}>23RD WISH:</div>
+                  <div>“{savedWish}”</div>
+                </div>
+              )}
 
               <div style={{ fontFamily: "var(--nx-mono)", fontSize: 11.5, color: "var(--nx-ink)" }}>
                 <div style={{ color: "var(--nx-muted)", marginBottom: 6 }}>CLAIMED LIST:</div>

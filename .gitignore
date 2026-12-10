@@ -21,7 +21,11 @@ pnpm-debug.log*
 
 # env files
 .env*
+!.env.example
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local saved wishes
+/data/

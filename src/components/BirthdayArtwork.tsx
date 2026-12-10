@@ -1,27 +1,32 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { BirthdayChapter, VoucherIconType } from "@/lib/nadia-chapters";
+import { BirthdayChapter, MediaAsset, VoucherIconType } from "@/config/nadia-content";
 
 export function ChapterPhotoFrame({
   chapter,
-  hasPhoto = false,
+  media,
   compact = false,
+  candlesBlown = false,
 }: {
   chapter: BirthdayChapter;
-  hasPhoto?: boolean;
+  media?: MediaAsset;
   compact?: boolean;
+  candlesBlown?: boolean;
 }) {
   const [imgLoaded, setImgLoaded] = useState(false);
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const isVideo = media?.kind === "video";
+  const mediaSrc = media?.src ?? chapter.photo;
+  const hasMedia = Boolean(media);
 
   useEffect(() => {
     setImgLoaded(false);
     const el = imgRef.current;
-    if (hasPhoto && el && el.complete && el.naturalWidth > 0) {
+    if (hasMedia && !isVideo && el && el.complete && el.naturalWidth > 0) {
       setImgLoaded(true);
     }
-  }, [chapter.photo, hasPhoto]);
+  }, [mediaSrc, hasMedia, isVideo]);
 
   return (
     <div
@@ -81,8 +86,8 @@ export function ChapterPhotoFrame({
             padding: compact ? 8 : 20,
           }}
         >
-          {/* Editorial Fallback Artwork (hidden once user's real photo loads) */}
-          {!imgLoaded && (
+          {/* Editorial Fallback Artwork (hidden once user's real photo or video loads) */}
+          {!imgLoaded && !isVideo && (
             <>
               {!compact && (
                 <>
@@ -99,7 +104,7 @@ export function ChapterPhotoFrame({
                       color: "#FFE51F",
                     }}
                   >
-                    NKD · 23
+                    {chapter.number === "12" ? "RESERVED · MEETUP" : "NKD · 23"}
                   </span>
                   <span
                     style={{
@@ -112,10 +117,21 @@ export function ChapterPhotoFrame({
                       color: "#55524D",
                     }}
                   >
-                    10.12.03
+                    {chapter.number === "12" ? "10.12.26" : "10.12.03"}
                   </span>
                 </>
               )}
+
+              <style>{`
+                @keyframes nxFlameFlicker {
+                  0%, 100% { transform: scaleY(1) scaleX(1) translateY(0); opacity: 0.96; }
+                  50% { transform: scaleY(1.14) scaleX(0.92) translateY(-1.5px); opacity: 1; }
+                }
+                @keyframes nxSmokeRise {
+                  0% { transform: translateY(0) scale(0.9); opacity: 0.65; }
+                  100% { transform: translateY(-10px) scale(1.15); opacity: 0.12; }
+                }
+              `}</style>
 
               <svg
                 viewBox="0 0 220 260"
@@ -163,14 +179,55 @@ export function ChapterPhotoFrame({
                       stroke="#141414"
                       strokeWidth="2"
                     />
-                    <path
-                      d="M97 82 C102 90 102 98 97 100 C92 98 92 90 97 82Z"
-                      fill="#FF521B"
-                    />
-                    <path
-                      d="M123 82 C128 90 128 98 123 100 C118 98 118 90 123 82Z"
-                      fill="#FF521B"
-                    />
+                    {/* Candle wicks */}
+                    <line x1="97" y1="98" x2="97" y2="102" stroke="#141414" strokeWidth="2" />
+                    <line x1="123" y1="98" x2="123" y2="102" stroke="#141414" strokeWidth="2" />
+
+                    {candlesBlown ? (
+                      /* Blown-out curling smoke wisps */
+                      <g style={{ animation: "nxSmokeRise 2.2s ease-in-out infinite alternate" }}>
+                        <path
+                          d="M97 96 C93 89 101 84 96 76"
+                          stroke="#7C7870"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          fill="none"
+                        />
+                        <path
+                          d="M123 96 C127 89 119 84 124 76"
+                          stroke="#7C7870"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          fill="none"
+                        />
+                      </g>
+                    ) : (
+                      /* Animated flickering flames */
+                      <g>
+                        <g style={{ transformOrigin: "97px 98px", animation: "nxFlameFlicker 0.85s ease-in-out infinite" }}>
+                          <circle cx="97" cy="91" r="10" fill="#FFE51F" opacity="0.35" />
+                          <path
+                            d="M97 79 C103 88 103 97 97 99 C91 97 91 88 97 79Z"
+                            fill="#FF521B"
+                          />
+                          <path
+                            d="M97 86 C100 91 100 96 97 97 C94 96 94 91 97 86Z"
+                            fill="#FFE51F"
+                          />
+                        </g>
+                        <g style={{ transformOrigin: "123px 98px", animation: "nxFlameFlicker 1.05s ease-in-out infinite reverse" }}>
+                          <circle cx="123" cy="91" r="10" fill="#FFE51F" opacity="0.35" />
+                          <path
+                            d="M123 79 C129 88 129 97 123 99 C117 97 117 88 123 79Z"
+                            fill="#FF521B"
+                          />
+                          <path
+                            d="M123 86 C126 91 126 96 123 97 C120 96 120 91 123 86Z"
+                            fill="#FFE51F"
+                          />
+                        </g>
+                      </g>
+                    )}
                     <text
                       x="110"
                       y="181"
@@ -208,35 +265,62 @@ export function ChapterPhotoFrame({
                   <div
                     style={{
                       fontWeight: 800,
-                      fontSize: 22,
+                      fontSize: 21,
                       letterSpacing: "-0.03em",
                       color: "#141414",
                     }}
                   >
-                    {chapter.title}
+                    {chapter.number === "12"
+                      ? candlesBlown
+                        ? "Wish Locked ♡"
+                        : chapter.title
+                      : chapter.title}
                   </div>
                   <div
                     style={{
                       fontFamily: "var(--nx-mono)",
                       fontSize: 10.5,
-                      letterSpacing: "0.06em",
+                      letterSpacing: "0.05em",
                       color: "#66645F",
-                      marginTop: 4,
+                      marginTop: 5,
+                      lineHeight: 1.45,
+                      maxWidth: 230,
                     }}
                   >
-                    {chapter.photo}
+                    {chapter.number === "12"
+                      ? candlesBlown
+                        ? "Nanti kita isi foto bareng di sini pas ketemu ya!"
+                        : "Slot foto kosong — diisi bareng pas ketemu"
+                      : `COMING SOON · ${chapter.monthName.toUpperCase()}`}
                   </div>
                 </div>
               )}
             </>
           )}
 
-          {/* Real Photo Layer — automatically takes over once user drops files in public/photos/ */}
-          {hasPhoto && (
+          {/* Real Photo or Video Layer — automatically takes over once files exist */}
+          {hasMedia && isVideo && (
+            <video
+              src={mediaSrc}
+              autoPlay
+              loop
+              muted
+              playsInline
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                display: "block",
+              }}
+            />
+          )}
+          {hasMedia && !isVideo && (
             <img
               ref={imgRef}
-              src={chapter.photo}
-              alt={`Nadia — ${chapter.title}`}
+              src={mediaSrc}
+              alt={`Nadia — ${chapter.monthName} · ${chapter.title}`}
               onLoad={() => setImgLoaded(true)}
               onError={() => setImgLoaded(false)}
               draggable={false}
@@ -266,8 +350,10 @@ export function ChapterPhotoFrame({
               padding: "0 2px",
             }}
           >
-            <span>NO. {chapter.number} · NADIA</span>
-            <span>{chapter.timestampValue}</span>
+            <span>
+              NO. {chapter.number} · {chapter.monthName.toUpperCase()}
+            </span>
+            <span>{isVideo ? "VIDEO" : chapter.timestampValue}</span>
           </div>
         )}
       </div>
