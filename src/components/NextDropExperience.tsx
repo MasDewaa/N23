@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { GarmentItem, LookPerson, NEXT_LOOKS } from "@/lib/next-looks";
 import { GarmentThumb, PersonFigure } from "@/components/LookArtwork";
+import { useCardWheel } from "@/lib/use-card-wheel";
 
 interface BagEntry {
   key: string;
@@ -303,24 +304,9 @@ export default function NextDropExperience() {
     animateToIndex(target);
   };
 
-  // Mouse wheel / trackpad swipe on stage
-  const wheelAccum = useRef(0);
-  const wheelTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (viewMode === "lineup") return;
-    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    if (Math.abs(delta) < 4) return;
-    wheelAccum.current += delta;
-    if (Math.abs(wheelAccum.current) > 48) {
-      const dir = wheelAccum.current > 0 ? 1 : -1;
-      wheelAccum.current = 0;
-      animateToIndex(Math.round(queuePosRef.current) + dir);
-    }
-    if (wheelTimer.current) clearTimeout(wheelTimer.current);
-    wheelTimer.current = setTimeout(() => {
-      wheelAccum.current = 0;
-    }, 180);
-  };
+  const handleWheel = useCardWheel((direction) => {
+    animateToIndex(Math.round(queuePosRef.current) + direction);
+  });
 
   const addItemToBag = (lookNumber: string, item: GarmentItem) => {
     const size = selectedSizes[item.id] ?? item.defaultSize;
@@ -1139,7 +1125,7 @@ export default function NextDropExperience() {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          onWheel={handleWheel}
+          onWheel={viewMode !== "lineup" ? handleWheel : undefined}
           aria-label="Interactive look queue"
         >
           {viewMode === "line" && <div className="nx-tape" aria-hidden="true" />}

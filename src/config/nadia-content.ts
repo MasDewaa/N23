@@ -59,6 +59,7 @@ export type ManualPhotoEntry =
 export interface CatalogSlotConfig {
   title: string;
   caption: string;
+  emptyState?: { title: string; message: string; icon?: VoucherIconType };
   /** Kosongkan [] untuk otomatis membaca semua file di folder public/months/<bulan>/<kategori>/ */
   photos: ManualPhotoEntry[];
 }
@@ -96,6 +97,8 @@ export interface BirthdayChapter {
   timestampValue: string;
   /** Kosongkan "" untuk auto-detect, atau isi misal "/months/01/berdua/01.jpg" */
   coverPhoto: string;
+  /** Pilihan media khusus untuk kartu di Line. */
+  lineCover?: MediaAsset;
   photo: string;
   cardTint: string;
   accentColor: string;
@@ -115,17 +118,30 @@ export const BIRTHDAY_PROFILE = {
   heroTitleLine2: "23rd Drop.",
 };
 
+export const DECEMBER_GATE = {
+  locked: true,
+  title: "SELAMAT ULANG TAHUN NADIA KUMALA DEWI SAYANG AKUUU",
+  wish: "WISH U ALL THE BEST, HOPE U CAN ACHIEVE MORE AND MORE",
+  signature: "UNLIMITED LOVE FROM DEWA",
+  status: "Bulan 12 locked",
+  hint: "Meet to unlock :)",
+};
+
+export function isChapterLocked(number: string): boolean {
+  return number === "12" && DECEMBER_GATE.locked;
+}
+
 export const NADIA_CHAPTERS: BirthdayChapter[] = [
   {
     index: 0,
     number: "01",
     monthName: "Januari",
     title: "The Smile",
-    subtitle: "Awal tahun yang hangat bersamamu",
+    subtitle: "Awal tahun, langkah baru kita",
     frontNote:
-      "Januari dibuka dengan senyum manismu, langkah-langkah barumu, dan hal-hal kecil yang bikin awal tahun langsung terasa hangat.",
+      "Januari jadi awal tahun yang berkesan buat kita. Aku sidang pendadaran, dan di akhir bulan kamu baru berangkat magang.",
     story:
-      "Januari jadi pembuka tahun yang manis banget buat kita. Dari lihat kamu beres-beres urus SIM dan berangkat sendiri naik kereta, sampai ketawa bareng sambil pegang buket bunga kecil—senyummu selalu jadi alasan hariku terasa ringan.",
+      "Dari Januari, ada dua momen yang masih nempel di kepalaku. Bulan itu aku sidang pendadaran, dan di akhir Januari kamu baru berangkat magang. Waktu itu kita sama-sama lagi melangkah ke hal baru. Kalau lihat foto-foto bulan itu, aku masih suka senyum sendiri. Aku bangga sama kamu, sayang.",
     timestampLabel: "RARITY",
     timestampValue: "1 OF 1",
     coverPhoto: "",
@@ -190,14 +206,14 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
     index: 1,
     number: "02",
     monthName: "Februari",
-    title: "The Foodie",
-    subtitle: "Bulan singkat yang penuh cerita & kuliner",
+    title: "Still Close",
+    subtitle: "Masa magangmu dan awal LDR kita",
     frontNote:
-      "Februari: sibuk di mana-mana, tapi kita selalu punya cara buat tetap dekat—dari video call singkat sampai berburu makan enak.",
+      "Bulan ini kamu lagi magang, dan kita mulai LDR. Saling tukar kabar jadi hal yang aku tunggu.",
     story:
-      "Bulan paling pendek dalam setahun, tapi ceritanya tetap penuh. Walau kadang masing-masing sibuk sama kerjaan dan urusan harian, ketemu kamu buat makan bareng selalu jadi bagian terbaik yang paling ditunggu.",
-    timestampLabel: "SKILL",
-    timestampValue: "FOOD RADAR",
+      "Februari jadi bulan pertama kita jalanin LDR. Selama kamu magang, aku selalu nunggu kabar dan cerita tentang harimu. Kalau lagi kangen, ngobrol sebentar sama kamu aja udah bikin hariku lebih enak. Aku senang kita tetap bisa saling nemenin dari jauh, sayang.",
+    timestampLabel: "MILESTONE",
+    timestampValue: "LDR BEGINS",
     coverPhoto: "/months/02/progress/02.jpg",
     photo: "/photos/02.jpg",
     cardTint: "#DCE5EC",
@@ -260,15 +276,20 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
     index: 2,
     number: "03",
     monthName: "Maret",
-    title: "My Safe Place",
-    subtitle: "Selalu terasa seperti pulang",
+    title: "Worth the Wait",
+    subtitle: "Ketemu pas Lebaran di sela magang",
     frontNote:
-      "Maret: di antara hari-hari yang padat, punya kamu tetap jadi tempat paling nyaman buat istirahat dan pulang.",
+      "Di sela magangmu, akhirnya kita bisa ketemu pas Lebaran. Senang banget bisa bareng kamu lagi sebelum kamu balik magang.",
     story:
-      "Di bulan Maret ini makin terasa kalau nggak butuh hal-hal yang rumit buat bahagia—cukup jalan bareng, makan sepiring berdua, dan lihat kamu tetap semangat ngejar semua impianmu.",
-    timestampLabel: "STATUS",
-    timestampValue: "HOME",
+      "Maret itu kamu masih magang dan sempat sakit. Aku kepikiran kamu, apalagi kita lagi jauh. Pas Lebaran, akhirnya kita bisa ketemu lagi. Senang banget rasanya bisa lihat kamu langsung dan ngobrol bareng. Habis Lebaran, kamu balik magang dan kita lanjut LDR. Ketemu waktu itu jadi salah satu hal yang paling aku inget dari Maret.",
+    timestampLabel: "MOMENT",
+    timestampValue: "LEBARAN",
     coverPhoto: "",
+    lineCover: {
+      src: "/months/03/progress/02.mp4",
+      kind: "video",
+      label: "02",
+    },
     photo: "/photos/03.jpg",
     cardTint: "#E6E0DA",
     accentColor: "#1C1D20",
@@ -330,15 +351,20 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
     index: 3,
     number: "04",
     monthName: "April",
-    title: "The Storyteller",
-    subtitle: "Cerita random paling seru sedunia",
+    title: "My Favorite PA",
+    subtitle: "Kamu pulang dari magang, aku wisuda",
     frontNote:
-      "April: penuh obrolan panjang, langkah baru yang bikin bangga, dan foto-foto yang selalu bikin senyum pas dilihat lagi.",
+      "April, kamu selesai magang dan pulang. Pas aku wisuda, aku bangga banget lihat kamu jadi PA andalanku.",
     story:
-      "April ngajarin aku kalau hal paling seru adalah dengerin kamu cerita apa saja dengan mata berbinar. Terima kasih ya sudah selalu bagi ceritamu dan terus berjuang buat hal-hal baik di depan.",
-    timestampLabel: "ENERGY",
-    timestampValue: "ENDLESS",
+      "April itu kamu selesai magang dan pulang, terus aku wisuda. Aku bangga banget lihat kamu jadi PA-ku hari itu. Kamu ngarahin aku dan bantu koordinasi keluargaku, jadi aku lebih tenang dan bisa nikmatin wisudanya. H+1 wisuda aku udah langsung berangkat dinas lagi, hehe. Makasih udah nemenin dan bantuin aku di hari sepenting itu, sayang.",
+    timestampLabel: "MILESTONE",
+    timestampValue: "WISUDA",
     coverPhoto: "",
+    lineCover: {
+      src: "/months/04/progress/02.jpg",
+      kind: "image",
+      label: "02",
+    },
     photo: "/photos/04.jpg",
     cardTint: "#E3E7DD",
     accentColor: "#5F7460",
@@ -400,28 +426,33 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
     index: 4,
     number: "05",
     monthName: "Mei",
-    title: "Mode Ngambek",
-    subtitle: "Edisi terbatas, mudah luluh sama jajan",
+    title: "One Page at a Time",
+    subtitle: "Perjuangan skripsimu dan dinginnya CNB",
     frontNote:
-      "Mei: kalau lagi capek atau ngambek lucu, obatnya nggak pernah jauh-jauh dari jajan enak dan peluk paling lama.",
+      "Mei itu berat buat kamu karena skripsi. Yang paling aku inget, kita ngerjainnya berdua sampai ke CNB.",
     story:
-      "Edisi spesial yang cuma muncul sesekali—dan lucunya, sekesal apa pun kamu, biasanya langsung luluh kalau sudah diajak jajan favorit plus didengerin ceritanya sampai selesai.",
-    timestampLabel: "WEAKNESS",
-    timestampValue: "JAJAN & HUG",
+      "Kalau inget Mei, aku langsung kebayang kita ngerjain skripsimu berdua sampai ke CNB. Dingin-dingin gitu, untung waktu itu kita pakai mobil, hehe. Aku lihat sendiri betapa beratnya skripsi buat kamu bulan itu. Aku bangga sama kamu yang terus berusaha, dan aku senang bisa nemenin kamu, sayang.",
+    timestampLabel: "MOMENT",
+    timestampValue: "SKRIPSI",
     coverPhoto: "",
+    lineCover: {
+      src: "/months/05/progress/05.jpg",
+      kind: "image",
+      label: "05",
+    },
     photo: "/photos/05.jpg",
     cardTint: "#F2E2E6",
     accentColor: "#E05A84",
     poseOffsetY: 2,
     catalog: {
       progress: {
-        title: "Story · Mei",
-        caption: "Semua hal yang kamu lewati dan taklukkan di bulan Mei.",
+        title: "Perjuangan Skripsi · Mei",
+        caption: "Hari-hari kamu bergelut dengan skripsi.",
         photos: [],
       },
       berdua: {
         title: "Momen Berdua · Mei",
-        caption: "Karena badai kecil pun selalu lebih mudah dilewati berdua.",
+        caption: "Aku senang bisa nemenin kamu di tengah perjuangan skripsimu.",
         photos: [],
       },
       makan: {
@@ -470,15 +501,20 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
     index: 5,
     number: "06",
     monthName: "Juni",
-    title: "The Explorer",
-    subtitle: "Partner jalan paling seru ke mana aja",
+    title: "Proud of You",
+    subtitle: "Tetap tekun ngerjain naskah",
     frontNote:
-      "Juni: separuh tahun terlewati bareng kamu—selalu seru diajak cari tempat baru dan bikin kenangan baru.",
+      "Juni berat banget buat skripsimu, cantikku. Aku lihat kamu tetap tekun ngerjain naskah, dan aku bangga banget sama kamu.",
     story:
-      "Memasuki pertengahan tahun, aku makin yakin kalau pergi ke mana pun bakal terasa menyenangkan selama partner jalannya kamu—asal jangan lupa berhenti sebentar buat foto-foto.",
-    timestampLabel: "MODE",
-    timestampValue: "ADVENTURE",
+      "Juni itu super duper berat buat kamu, cantikku. Banyak temanmu udah sidang, sementara kamu masih ngerjain naskah. Belum lagi urusan sama Pak Guruh yang ANGELL itu dan faktor X yang bikin semuanya makin susah. Di tengah semua itu, kamu tetap tekun ngerjain skripsimu. I'm so proud of you and your dedication, sayang. Aku juga inget waktu kita sempat mau jualan cheesecake bareng. Rencananya belum kesampaian. Cheesecake buatanmu enak banget, sayang. Aku mau lagi, hehehe.",
+    timestampLabel: "RESPECT",
+    timestampValue: "DEDICATION",
     coverPhoto: "",
+    lineCover: {
+      src: "/months/06/progress/03.jpg",
+      kind: "image",
+      label: "03",
+    },
     photo: "/photos/06.jpg",
     cardTint: "#E7EAD8",
     accentColor: "#0E8A72",
@@ -486,12 +522,12 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
     catalog: {
       progress: {
         title: "Story · Juni",
-        caption: "Update penting dan langkah kerenmu di pertengahan tahun.",
+        caption: "Usahamu ngerjain naskah di bulan yang berat.",
         photos: [],
       },
       berdua: {
         title: "Momen Berdua · Juni",
-        caption: "Menjelajah tempat baru dengan tawa yang selalu sama.",
+        caption: "Di sela hari-hari yang berat, aku senang bisa bareng kamu.",
         photos: [],
       },
       makan: {
@@ -540,33 +576,38 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
     index: 6,
     number: "07",
     monthName: "Juli",
-    title: "Main Character",
-    subtitle: "Aura paling bersinar di setiap ruangan",
+    title: "You Did It",
+    subtitle: "Senyum lega yang aku kangenin",
     frontNote:
-      "Juli: di mana pun kamu berada, kamu selalu berhasil bikin suasana sekitar ikut jadi lebih hangat dan hidup.",
+      "This month, you did it, sayang. Setelah bolak-balik Jogja, aku akhirnya bisa lihat senyum puasmu lagi. Love that smile.",
     story:
-      "Masuk ruangan mana pun auranya selalu beda. Aku suka banget lihat kamu percaya diri sama diri sendiri dan menikmati momen-momenmu dengan sepenuh hati.",
-    timestampLabel: "AURA",
-    timestampValue: "100 / 100",
+      "Setelah semua pusing dan mondar-mandir ke Jogja, akhirnya di Juli aku bisa lihat kamu senyum lebar lagi. Aku seneng banget lihat kamu selega itu. Love that smile, sayang. Bulan itu kita lagi LDR, jadi waktu bisa ketemu lagi rasanya berharga banget. Aku juga masih inget cheesecake enak di BBC dan makan di Tokyo Rock, wkwk. Main ke Tawangmangu waktu itu jadi jalan bareng paling lega yang pernah aku rasain. Kita bisa nikmatin waktu berdua tanpa beban di pundak kita, hehe.",
+    timestampLabel: "VIBE",
+    timestampValue: "LEGA",
     coverPhoto: "",
+    lineCover: {
+      src: "/months/07/progress/10.jpg",
+      kind: "image",
+      label: "10",
+    },
     photo: "/photos/07.jpg",
     cardTint: "#EAE3DA",
     accentColor: "#A67C52",
     poseOffsetY: -3,
     catalog: {
       progress: {
-        title: "Story · Juli",
-        caption: "Semua cerita baik dan hal baru yang bikin kamu bersinar.",
+        title: "Senyum Lega · Juli",
+        caption: "Setelah bolak-balik Jogja, akhirnya aku bisa lihat senyum puasmu lagi.",
         photos: [],
       },
       berdua: {
-        title: "Momen Berdua · Juli",
-        caption: "Dua orang yang terus belajar saling mengerti.",
+        title: "Jalan Bareng · Juli",
+        caption: "Main ke Tawangmangu sambil nikmatin waktu berdua tanpa beban.",
         photos: [],
       },
       makan: {
-        title: "Meja Favorit · Juli",
-        caption: "Makanan enak + cerita seru sampai malam.",
+        title: "Kulineran · Juli",
+        caption: "Cheesecake enak di BBC dan makan bareng di Tokyo Rock.",
         photos: [],
       },
     },
@@ -610,14 +651,14 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
     index: 7,
     number: "08",
     monthName: "Agustus",
-    title: "The DJ",
-    subtitle: "Penguasa mutlak playlist sepanjang jalan",
+    title: "A Little Breather",
+    subtitle: "Melepas penat naik Sekupiii",
     frontNote:
-      "Agustus: lagu apa pun yang kamu putar di perjalanan, selalu jadi soundtrack favorit yang bakal terus kuingat.",
+      "Agustus lebih santai. Kamu lepas penat dengan keluyuran naik Sekupiii dan mampir ke wisuda teman-temanmu.",
     story:
-      "Begitu masuk kursi penumpang depan, itu resmi jadi ruang kontrol playlist lengkap dengan konser karaoke mini sepanjang jalan. Nggak ada perjalanan jauh yang terasa membosankan sama kamu.",
-    timestampLabel: "ROLE",
-    timestampValue: "HEAD DJ",
+      "Agustus nggak banyak kegiatan. Kita juga masih LDR bulan itu, hehehe. Kamu lepas penat, keluyuran naik Sekupiii, dan nyamperin teman-temanmu yang wisuda. Aku inget banget waktu itu kamu sempat iri lihat mereka wisuda. Aku ngerti kok. Setelah semua yang kamu lewatin, wajar kalau kamu juga pengin ngerasain momen itu. Aku juga udah nggak sabar lihat kamu wisuda, sayang.",
+    timestampLabel: "VIBE",
+    timestampValue: "SANTAI",
     coverPhoto: "",
     photo: "/photos/08.jpg",
     cardTint: "#E4E0EB",
@@ -625,13 +666,17 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
     poseOffsetY: 1,
     catalog: {
       progress: {
-        title: "Story · Agustus",
-        caption: "Langkah hebatmu terus berlanjut di bulan kedelapan.",
+        title: "Melepas Penat · Agustus",
+        caption: "Keluyuran naik Sekupiii dan mampir ke wisuda teman-temanmu.",
         photos: [],
       },
       berdua: {
-        title: "Soundtrack Kita · Agustus",
-        caption: "Jalan bareng, nyanyi bareng, ketawa bareng.",
+        title: "Momen Berdua · Agustus",
+        caption: "Hari-hari yang lebih santai di bulan Agustus.",
+        emptyState: {
+          title: "Kangen dari jauh",
+          message: "Bulan ini kita masih LDR, jadi belum ada foto berdua. Kangennya aku simpan dulu, hehe.",
+        },
         photos: [],
       },
       makan: {
@@ -680,14 +725,14 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
     index: 8,
     number: "09",
     monthName: "September",
-    title: "The Hardworker",
-    subtitle: "Kuat, sabar, dan selalu bikin bangga",
+    title: "Together Again",
+    subtitle: "Akhirnya ketemu lagi di Jakarta",
     frontNote:
-      "September: terima kasih sudah sekuat dan sesabar ini menghadapi segala hal—kamu hebat banget, sayang.",
+      "Kamu nyusulin aku ke Jakarta. Yeyyy, akhirnya kita udah nggak LDR dan bisa ketemu lagi!",
     story:
-      "Di balik sisi manjanya, aku selalu kagum sama betapa kuat, sabar, dan gigihnya kamu melewati semua tantangan. Jangan lupa istirahat ya, aku selalu di sini buat kamu.",
-    timestampLabel: "RESPECT",
-    timestampValue: "PROUD OF U",
+      "September awalnya kamu ngisi kegiatan dari Mama Rita, wkwk. Terus tiba-tiba kamu dapet magang dari Mama Rita dan nyusulin aku ke Jakarta. Yeyyy, aku happy banget akhirnya kita udah nggak LDR! Inget nggak aku nyamperin kamu ke stasiun jam 3 pagi buat angkatin koper kamu? Wkwk. Terus kita pertama kali ke Obihiro yang enak bangettt itu. Love it, baby.",
+    timestampLabel: "STATUS",
+    timestampValue: "KETEMU LAGI",
     coverPhoto: "",
     photo: "/photos/09.jpg",
     cardTint: "#E5E2DB",
@@ -696,17 +741,17 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
     catalog: {
       progress: {
         title: "Story · September",
-        caption: "Setiap usaha kecilmu pelan-pelan membuahkan hasil terbaik.",
+        caption: "Dari ngisi kegiatan sampai dapet magang dari Mama Rita.",
         photos: [],
       },
       berdua: {
-        title: "Saling Menguatkan · September",
-        caption: "Ada di sampingmu adalah posisi yang nggak pernah mau kuganti.",
+        title: "Ketemu Lagi · September",
+        caption: "Nyamperin kamu ke stasiun jam 3 pagi dan bantu angkatin koper, wkwk.",
         photos: [],
       },
       makan: {
-        title: "Reward Makan Enak · September",
-        caption: "Habis capek aktivitas, wajib makan yang bikin senang.",
+        title: "Makan Bareng · September",
+        caption: "Pertama kalinya kita ke Obihiro. Enak bangettt!",
         photos: [],
       },
     },
@@ -750,15 +795,20 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
     index: 9,
     number: "10",
     monthName: "Oktober",
-    title: "Partner Receh",
-    subtitle: "Ketawa bareng hal paling random",
+    title: "Out and About",
+    subtitle: "Akhirnya bisa sering jalan bareng lagi",
     frontNote:
-      "Oktober: cuma sama kamu hal paling receh pun bisa bikin kita ketawa sampai lupa waktu.",
+      "Oktober cukup berat buat kamu, sayang. Aku seneng akhirnya bisa lebih sering jalan bareng kamu setelah LDR.",
     story:
-      "Bulan kesepuluh—masih tetap jadi dua orang yang gampang banget ketawa cuma gara-gara hal sepele. Semoga selamanya kita selalu punya alasan kecil buat ketawa bareng kayak gini.",
+      "Oktober itu berat buat kamu, sayang. Ada urusan kos pertamamu di Jakarta, ditambah kegiatan di Pusgenri yang nggak sesuai bidangmu. Aku bangga lihat kamu tetap berusaha ngejalanin semuanya. Setelah sekian lama LDR, aku happy banget akhirnya bisa sering ngajak kamu jalan lagi. TERIMA KASIH PUSGENRIII UDAH BAWA CANTIKKU KE JAKARTAAAAA!",
     timestampLabel: "VIBE",
-    timestampValue: "PURE JOY",
+    timestampValue: "JALAN BARENG",
     coverPhoto: "",
+    lineCover: {
+      src: "/months/10/progress/21.jpg",
+      kind: "image",
+      label: "21",
+    },
     photo: "/photos/10.jpg",
     cardTint: "#F0E6D2",
     accentColor: "#E6A817",
@@ -766,12 +816,12 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
     catalog: {
       progress: {
         title: "Story · Oktober",
-        caption: "Story & cerita ringan yang bikin bulan kesepuluh berkesan.",
+        caption: "Cerita kamu bareng Pusgenriii di Jakarta.",
         photos: [],
       },
       berdua: {
-        title: "Tawa Berdua · Oktober",
-        caption: "Foto-foto candid dan momen receh favorit kita.",
+        title: "Sering Jalan Bareng · Oktober",
+        caption: "Seneng banget akhirnya bisa sering keluar sama kamu lagi.",
         photos: [],
       },
       makan: {
@@ -820,28 +870,33 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
     index: 10,
     number: "11",
     monthName: "November",
-    title: "My 1 of 1",
-    subtitle: "Nggak ada duanya di dunia ini",
+    title: "Love This November",
+    subtitle: "MagangHub, kos baru, dan akhirnya wisuda!",
     frontNote:
-      "November: tinggal selangkah menuju bulan lahirmu—dan tetap cuma kamu satu-satunya yang selalu pengen aku jaga.",
+      "Satu per satu impianmu mulai tercapai. Kamu keterima MagangHub, pindah ke kos yang lebih nyaman, dan KAMU WISUDAAAAAAA!",
     story:
-      "Menjelang Desember, aku cuma pengen bilang terima kasih sudah bertahan bareng sejauh ini. Dari sekian banyak orang di dunia, tetap kamu satu-satunya versi 1 of 1 yang selalu pengen aku rayain tiap tahun.",
-    timestampLabel: "STOCK",
-    timestampValue: "ONLY YOU",
+      "November ini kamu apply MagangHub dan alhamdulillah KETRIMAAA! Aku seneng banget, sayang. Aku lihat kamu terus berusaha di tengah tangis dan keluh kesah sampai satu per satu impianmu tercapai. Akhirnya kamu magang di bidangmu, pindah ke kos yang jauh lebih nyaman, dan yang paling aku tunggu, KAMU WISUDAAAAAAA! You did it, babyyy. Bahagianya super duper dar der dor. Love this November.",
+    timestampLabel: "MILESTONE",
+    timestampValue: "WISUDA!",
     coverPhoto: "",
+    lineCover: {
+      src: "/months/11/progress/13.jpg",
+      kind: "image",
+      label: "13",
+    },
     photo: "/photos/11.jpg",
     cardTint: "#EADFE0",
     accentColor: "#6E232B",
     poseOffsetY: 0,
     catalog: {
       progress: {
-        title: "Story · November",
-        caption: "Langkah-langkah terakhir sebelum menutup bab usia 22.",
+        title: "Satu per Satu · November",
+        caption: "Keterima MagangHub, pindah kos, dan akhirnya wisuda.",
         photos: [],
       },
       berdua: {
-        title: "Hanya Kita · November",
-        caption: "Tenang, hangat, dan selalu bersyukur masih saling genggam.",
+        title: "Bahagia Bareng · November",
+        caption: "Seneng banget bisa ikut ngerayain kabar-kabar baikmu.",
         photos: [],
       },
       makan: {
@@ -907,16 +962,31 @@ export const NADIA_CHAPTERS: BirthdayChapter[] = [
       progress: {
         title: "Bab Baru 23 Tahun · Desember",
         caption: "Menutup tahun dengan syukur dan menyambut usia ke-23 yang lebih cerah.",
+        emptyState: {
+          title: "Pencapaian barumu",
+          message: "Nanti kita simpan foto pencapaian-pencapaian barumu di sini, yaa.",
+          icon: "star",
+        },
         photos: [],
       },
       berdua: {
         title: "Hari Spesial Kita · Desember",
         caption: "10 Desember — merayakan orang paling berharga dalam hidupku.",
+        emptyState: {
+          title: "Foto ulang tahun kita",
+          message: "Nanti kita isi dengan foto ulang tahun pas kita ketemu, yaa.",
+          icon: "camera",
+        },
         photos: [],
       },
       makan: {
         title: "Birthday Dinner · Desember",
         caption: "Makan spesial merayakan ulang tahun ke-23 Nadia—kamu yang pilih menunya!",
+        emptyState: {
+          title: "Makan bareng pas ulang tahun",
+          message: "Foto makan barengnya kita simpan di sini pas ketemu nanti.",
+          icon: "cake",
+        },
         photos: [],
       },
     },

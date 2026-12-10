@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { AUTH_COOKIE_NAME, verifyAuthToken } from "@/lib/auth";
 import { saveWishToBlob } from "@/lib/month12-blob";
+import { DECEMBER_GATE } from "@/config/nadia-content";
 
 interface WishRecord {
   id: string;
@@ -88,6 +89,9 @@ export async function POST(request: Request) {
   const cookieStore = await cookies();
   if (!verifyAuthToken(cookieStore.get(AUTH_COOKIE_NAME)?.value)) {
     return NextResponse.json({ ok: false, message: "Unauthorized" }, { status: 401 });
+  }
+  if (DECEMBER_GATE.locked) {
+    return NextResponse.json({ ok: false, message: DECEMBER_GATE.status }, { status: 423 });
   }
 
   try {

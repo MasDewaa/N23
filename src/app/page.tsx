@@ -10,10 +10,12 @@ import {
   loadWishFromBlob,
 } from "@/lib/month12-blob";
 import {
+  DECEMBER_GATE,
   ManualPhotoEntry,
   MediaAsset,
   MonthMediaBundle,
   NADIA_CHAPTERS,
+  isChapterLocked,
 } from "@/config/nadia-content";
 
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".avif"]);
@@ -106,7 +108,7 @@ async function detectAllMedia(): Promise<{
     ? fs.readdirSync(photosDir).filter((f) => fs.statSync(path.join(photosDir, f)).isFile())
     : [];
 
-  const month12Blobs = hasVercelBlobConfig()
+  const month12Blobs = !DECEMBER_GATE.locked && hasVercelBlobConfig()
     ? await listMonth12BlobMedia({
         progress: NADIA_CHAPTERS.find((c) => c.number === "12")?.catalog.progress.caption,
         berdua: NADIA_CHAPTERS.find((c) => c.number === "12")?.catalog.berdua.caption,
@@ -116,6 +118,8 @@ async function detectAllMedia(): Promise<{
 
   for (const chapter of NADIA_CHAPTERS) {
     const num = chapter.number;
+    if (isChapterLocked(num)) continue;
+
     const monthPath = path.join(monthsDir, num);
     const allowLocalDelete = num === "12" && !hasVercelBlobConfig();
 
@@ -219,7 +223,7 @@ export default async function HomePage() {
 
   const [{ detectedPhotos, monthMedia }, initialWish] = await Promise.all([
     detectAllMedia(),
-    loadWishFromBlob(),
+    DECEMBER_GATE.locked ? null : loadWishFromBlob(),
   ]);
   const uploadMode = hasVercelBlobConfig() ? "blob" : "local";
 

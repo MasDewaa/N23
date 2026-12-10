@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { del } from "@vercel/blob";
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { AUTH_COOKIE_NAME, verifyAuthToken } from "@/lib/auth";
+import { DECEMBER_GATE } from "@/config/nadia-content";
 import {
   hasVercelBlobConfig,
   inferMediaKindFromPath,
@@ -52,14 +53,18 @@ function sanitizeFilename(rawName: string): string {
   return `${Date.now()}-${safeBase}${safeExt}`;
 }
 
-async function isRequestAuthenticated(): Promise<boolean> {
+async function getMonth12AccessError(): Promise<{ message: string; status: number } | null> {
   const cookieStore = await cookies();
-  return verifyAuthToken(cookieStore.get(AUTH_COOKIE_NAME)?.value);
+  if (!verifyAuthToken(cookieStore.get(AUTH_COOKIE_NAME)?.value)) {
+    return { message: "Unauthorized", status: 401 };
+  }
+  return DECEMBER_GATE.locked ? { message: DECEMBER_GATE.status, status: 423 } : null;
 }
 
 export async function GET() {
-  if (!(await isRequestAuthenticated())) {
-    return NextResponse.json({ ok: false, message: "Unauthorized" }, { status: 401 });
+  const accessError = await getMonth12AccessError();
+  if (accessError) {
+    return NextResponse.json({ ok: false, message: accessError.message }, { status: accessError.status });
   }
   return NextResponse.json({
     ok: true,
@@ -78,8 +83,9 @@ export async function POST(request: Request) {
 
   // Browser token requests carry cookies; upload-completed webhooks are verified by Vercel signature.
   if (body?.type !== "blob.upload-completed") {
-    if (!(await isRequestAuthenticated())) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const accessError = await getMonth12AccessError();
+    if (accessError) {
+      return NextResponse.json({ error: accessError.message }, { status: accessError.status });
     }
     if (!hasVercelBlobConfig()) {
       return NextResponse.json(
@@ -123,8 +129,9 @@ export async function POST(request: Request) {
 
 // Local filesystem fallback for development when BLOB_READ_WRITE_TOKEN is not set
 export async function PUT(request: Request) {
-  if (!(await isRequestAuthenticated())) {
-    return NextResponse.json({ ok: false, message: "Unauthorized" }, { status: 401 });
+  const accessError = await getMonth12AccessError();
+  if (accessError) {
+    return NextResponse.json({ ok: false, message: accessError.message }, { status: accessError.status });
   }
 
   if (hasVercelBlobConfig()) {
@@ -190,8 +197,9 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  if (!(await isRequestAuthenticated())) {
-    return NextResponse.json({ ok: false, message: "Unauthorized" }, { status: 401 });
+  const accessError = await getMonth12AccessError();
+  if (accessError) {
+    return NextResponse.json({ ok: false, message: accessError.message }, { status: accessError.status });
   }
 
   try {
